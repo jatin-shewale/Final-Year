@@ -1,4 +1,3 @@
-"""MongoDB connection shared by backend persistence services."""
 from __future__ import annotations
 
 import logging
@@ -39,27 +38,6 @@ class MongoDatabase:
         except Exception:
             logger.exception("Could not connect to the configured MongoDB database")
             raise
-        self.database["workflows"].create_index([("updated_at", -1)])
-        self.database["leads"].create_index([("updated_at", -1)])
-        self.database["lead_runs"].create_index([("created_at", -1)])
-        self.database["users"].create_index("email", unique=True)
-        self.database["email_results"].create_index(
-            "review_id",
-            unique=True,
-            partialFilterExpression={"review_id": {"$type": "string"}},
-        )
-        self.database["email_results"].create_index([("created_at", -1)])
-        self.database["email_drafts"].create_index([("created_at", -1)])
-        self.database["call_dispatches"].create_index([("created_at", -1)])
-        self.database["call_dispatches"].create_index([("lead_id", 1), ("status", 1)])
-        self.database["follow_ups"].create_index("idempotency_key", unique=True)
-        self.database["follow_ups"].create_index([("scheduled_at", 1), ("status", 1)])
-        self.database["consents"].create_index(
-            [("lead_id", 1), ("phone_number", 1)],
-            unique=True,
-        )
-        self.database["proposals"].create_index([("updated_at", -1)])
-        self.database["research"].create_index([("updated_at", -1)])
         self.connected = True
         logger.info("Connected to MongoDB database %s", self.database.name)
 
@@ -73,7 +51,7 @@ class MongoDatabase:
 
 @lru_cache(maxsize=1)
 def get_mongo_database() -> MongoDatabase | None:
-    """Return MongoDB when configured; application startup enforces this setting."""
+    """Return MongoDB when configured; otherwise preserve local storage behavior."""
     settings = get_settings()
     if (
         settings.mongodb_uri is None

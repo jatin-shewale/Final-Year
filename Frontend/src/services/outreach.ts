@@ -1,4 +1,5 @@
 import { api } from './api'
+import type { BusinessResearch } from './businessDiscovery'
 
 // Call dispatch uses the signed-in app session. The OmniDimension API key stays
 // on the backend and is never sent from this service.
@@ -104,8 +105,8 @@ export const outreachService = {
     const { data } = await api.post<EmailDraft>('/api/v1/emails/preview', { lead_id: leadId, template, regenerate, research_if_missing: researchIfMissing })
     return data
   },
-  async generateProposal(leadId: string) {
-    const { data } = await api.post<ProposalGenerationResult>('/api/v1/proposals/generate', { lead_id: leadId })
+  async generateProposal(leadId: string, research?: BusinessResearch) {
+    const { data } = await api.post<ProposalGenerationResult>('/api/v1/proposals/generate', { lead_id: leadId, research })
     return data
   },
   async approveEmail(payload: { lead_id: string; review_id: string; approved: boolean; template?: string; subject?: string; body?: string }) {

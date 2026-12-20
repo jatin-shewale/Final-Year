@@ -1,8 +1,4 @@
-"""Request and response contracts owned by the research agent."""
 from __future__ import annotations
-
-from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -14,11 +10,6 @@ class SWOTAnalysis(BaseModel):
     weaknesses: list[str]
     opportunities: list[str]
     threats: list[str]
-
-
-class ResearchSource(BaseModel):
-    title: str
-    url: str
 
 
 class ResearchResult(BaseModel):
@@ -33,37 +24,14 @@ class ResearchResult(BaseModel):
     provided_facts: list[str]
     reasonable_inferences: list[str]
     missing_information: list[str]
-    web_findings: list[str] = Field(default_factory=list)
-    research_sources: list[ResearchSource] = Field(default_factory=list)
-    contact_page_url: str | None = None
-    about_page_url: str | None = None
-    operating_hours: list[dict[str, object]] = Field(default_factory=list)
-    researched_at: datetime | None = None
-
-
-class CompetitorRecord(BaseModel):
-    name: str
-    category: str | None = None
-    address: str | None = None
-    rating: float | None = None
-    review_count: int | None = None
-    website: str | None = None
-    phone: str | None = None
-    source_url: str | None = None
-    distance_meters: int | None = None
 
 
 class CompetitorAnalysis(BaseModel):
-    business_name: str
-    category: str
-    location: str
-    status: Literal["complete", "no_results", "unavailable"]
-    source: str | None = None
-    competitors: list[CompetitorRecord] = Field(default_factory=list)
-    radius_meters: int | None = None
-    comparison_summary: str
-    message: str | None = None
-    researched_at: datetime
+    """Structured nearby competitor results returned by the research endpoint."""
+
+    lead_id: str
+    competitors: list[dict] = Field(default_factory=list)
+    radius_meters: int
 
 
 class LeadAgentRequest(BaseModel):

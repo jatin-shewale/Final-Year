@@ -73,7 +73,9 @@ export function Priority({ value }: { value: string | null }) {
 }
 
 export function Rating({ lead }: { lead: BusinessLead }) {
-  return lead.rating === null ? <span className="business-secondary">No rating</span> : <span className="business-rating"><Star size={13} fill="currentColor" />{lead.rating.toFixed(1)}</span>
+  return lead.rating === null
+    ? <span className="business-rating is-empty">No rating</span>
+    : <span className="business-rating" aria-label={`Google rating ${lead.rating.toFixed(1)} out of 5`}><Star size={14} fill="currentColor" /><strong>{lead.rating.toFixed(1)}</strong><small>Google</small></span>
 }
 
 export function ContactAvailability({ lead }: { lead: BusinessLead }) {
@@ -81,8 +83,8 @@ export function ContactAvailability({ lead }: { lead: BusinessLead }) {
 }
 
 function ContactDetails({ lead }: { lead: BusinessLead }) {
-  const phones = Array.from(new Set([lead.phone, ...lead.phone_numbers].filter((value): value is string => Boolean(value))))
-  const emails = Array.from(new Set([lead.email, ...lead.contact_emails].filter((value): value is string => Boolean(value))))
+  const phones = Array.from(new Set([lead.phone, ...lead.phone_numbers].filter((value): value is string => Boolean(value)))).slice(0, 3)
+  const emails = Array.from(new Set([lead.email, ...lead.contact_emails].filter((value): value is string => Boolean(value)))).slice(0, 3)
   return <span className="business-contact-state">
     {phones.length ? phones.map(phone => <a key={phone} href={`tel:${phone}`}><Phone size={12} />{phone}</a>) : <span><Phone size={12} />No phone</span>}
     {emails.length ? emails.map(email => <a key={email} href={`mailto:${email}`}><Globe2 size={12} />{email}</a>) : <span><Globe2 size={12} />No email</span>}

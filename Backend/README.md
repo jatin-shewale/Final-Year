@@ -65,7 +65,7 @@ Configure environment variables in `Backend/.env`. Copy `.env.example` as a star
 | `LOG_FILE_PATH` | `Backend/logs/backend.log` | Rotating backend log file path |
 | `LOG_LEVEL` | `INFO` | Backend log level |
 
-With `LLM_PROVIDER=hybrid`, research uses the local `phi3:latest` model and proposal generation uses Groq's `openai/gpt-oss-120b` model by default. Configure `GROQ_API_KEY` and `PROPOSAL_PROVIDER=groq` in `Backend/.env`; proposal requests use low reasoning effort and a 4,096-token completion budget so reasoning leaves room for the required JSON response. Groq latency depends on network conditions and account limits. Research limits website enrichment to two pages/five seconds and indexes RAG knowledge after returning the API response. These settings target a 30–60 second research response, but actual latency depends on machine load and model output. Adjust `OLLAMA_RESEARCH_MODEL` and `OLLAMA_RESEARCH_NUM_PREDICT` to change the research speed/quality tradeoff.
+With `LLM_PROVIDER=hybrid`, set `RESEARCH_PROVIDER=groq`, `GROQ_RESEARCH_WEB_SEARCH=true`, and configure `GROQ_API_KEY` to use Groq browser search with the supported `openai/gpt-oss-120b` model. Proposal generation also uses Groq by default. Browser search and website crawling latency depend on network conditions and account limits; `GROQ_TIMEOUT_SECONDS` controls the Groq request timeout. If browser search is disabled or no Groq key is configured, research uses the selected `RESEARCH_PROVIDER` without live search.
 
 Email preview, approval, send, and history routes use the signed-in workspace session; they do not require a separate admin token. Sending remains gated by explicit approval of the exact draft and enabled SMTP settings. Email previews also require a valid `SMTP_FROM_ADDRESS`, even when sending is disabled.
 
@@ -134,7 +134,7 @@ Research, knowledge retrieval, and proposal generation can be called separately.
 | `POST /api/v1/research/analyze` | A discovered lead object, or `{ "lead_id": "..." }` | Grounded business research |
 | `POST /api/v1/research/competitors/{lead_id}` | Saved lead ID; optional `?refresh=true` | Cached or fresh nearby listings for the same category/location, with ratings, addresses, source, and a factual comparison |
 | `POST /api/v1/rag/retrieve` | `{ "query": "...", "k": 3 }` | Matching knowledge documents and sources |
-| `POST /api/v1/proposals/generate` | A lead object or lead ID; optional `research` and `retrieved_context` | Outreach angle, email subjects and draft, call opener, discovery questions, and proposal details |
+| `POST /api/v1/proposals/generate` | A lead object or lead ID; optional `research` and `retrieved_context` | Reuses or generates grounded research before returning proposal details |
 | `POST /api/v1/leads/discover` | Search query, location, optional limit and priority | Discovered, enriched, qualified leads |
 | `POST /api/v1/auth/signup`, `POST /api/v1/auth/login` | User credentials | Creates an account or signs in using a secure cookie |
 | `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` | Current session | Restores or ends the signed-in session |

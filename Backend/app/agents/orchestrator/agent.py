@@ -1,4 +1,3 @@
-"""Central LangGraph Orchestrator for LeadSutra AI multi-agent workflow."""
 from __future__ import annotations
 
 import asyncio
@@ -41,12 +40,9 @@ from app.agents.orchestrator.schema import WorkflowState
 from app.database.mongodb import get_mongo_collection
 
 logger = logging.getLogger("leadsutra.orchestrator")
-_WORKFLOW_STORAGE_DIR = Path(__file__).resolve().parents[2] / "results" / "workflows"
+_WORKFLOW_STORAGE_DIR = Path(__file__).resolve().parents[2] / "app" / "results" / "workflows"
 
-
-# ======================================================================
 # PAUSE / GATING NODES
-# ======================================================================
 
 async def wait_for_user_selection_node(state: WorkflowState) -> dict[str, Any]:
     """Checkpoint node waiting for user lead selection."""
@@ -84,10 +80,7 @@ def route_workflow_start(state: WorkflowState) -> str:
         return "validate_selected_lead"
     return "validate_query"
 
-
-# ======================================================================
 # WORKFLOW GRAPH CONSTRUCTION
-# ======================================================================
 
 def build_leadsutra_graph() -> StateGraph:
     """Build the compiled LangGraph StateGraph connecting all multi-agent stages."""
@@ -145,66 +138,98 @@ def build_leadsutra_graph() -> StateGraph:
     return workflow
 
 
-# ======================================================================
 # WORKFLOW PERSISTENCE & CENTRAL ORCHESTRATOR
-# ======================================================================
 
 class LeadSutraOrchestrator:
     """Central multi-agent coordinator managing LangGraph execution, checkpointing, and durable persistence."""
 
     def __init__(self, storage_dir: Path | str | None = None):
         self.storage_dir = Path(storage_dir) if storage_dir else _WORKFLOW_STORAGE_DIR
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.collection = get_mongo_collection("workflows")
         self.migrations = get_mongo_collection("migrations")
         self.checkpointer = MemorySaver()
         self.graph = build_leadsutra_graph().compile(checkpointer=self.checkpointer)
 
-    def _require_collection(self):
-        if self.collection is None:
-            raise RuntimeError("MongoDB must be configured to persist workflow results.")
-        return self.collection
-
     def _save_workflow(self, workflow_id: str, state: WorkflowState) -> None:
-        """Persist a workflow snapshot in MongoDB."""
-        now = datetime.now(timezone.utc)
-        self._require_collection().update_one(
-            {"_id": workflow_id},
-            {
-                "$set": {"state": state, "updated_at": now},
-                "$setOnInsert": {"created_at": now},
-            },
-            upsert=True,
-        )
+        """Persist a workflow in MongoDB when configured and mirror it to JSON."""
+        if self.collection is not None:
+            now = datetime.now(timezone.utc)
+            self.collection.update_one(
+                {"_id": workflow_id},
+                {
+                    "$set": {"state": state, "updated_at": now},
+                    "$setOnInsert": {"created_at": now},
+                },
+                upsert=True,
+            )
+        path = self.storage_dir / f"{workflow_id}.json"
+        temp = path.with_suffix(".tmp")
+        try:
+            temp.write_text(
+                json.dumps(state, indent=2, ensure_ascii=False, default=str),
+                encoding="utf-8",
+            )
+            temp.replace(path)
+        except Exception as exc:
+            raise RuntimeError(f"Failed to persist workflow {workflow_id}.") from exc
 
     def get_workflow(self, workflow_id: str) -> WorkflowState | None:
-        """Load workflow state from MongoDB, importing legacy snapshots once."""
-        self._migrate_local_workflows()
-        document = self._require_collection().find_one({"_id": workflow_id}, {"state": 1})
-        return document["state"] if document is not None else None
+        """Load workflow state from MongoDB or the local JSON compatibility store."""
+        if self.collection is not None:
+            document = self.collection.find_one({"_id": workflow_id}, {"state": 1})
+            if document is not None:
+                return document["state"]
+        path = self.storage_dir / f"{workflow_id}.json"
+        if path.is_file():
+            try:
+                return json.loads(path.read_text(encoding="utf-8-sig"))
+            except Exception as exc:
+                raise RuntimeError(f"Could not read workflow {workflow_id}.") from exc
+        return None
 
     def list_workflows(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
-        """List workflow summaries from MongoDB."""
-        self._migrate_local_workflows()
-        cursor = (
-            self._require_collection()
-            .find({}, {"_id": 1, "state": 1, "updated_at": 1})
-            .sort("updated_at", -1)
-            .skip(offset)
-            .limit(limit)
-        )
-        return [
-            self._workflow_summary(
-                document.get("state", {}),
-                document.get("_id", ""),
-                document.get("updated_at"),
+        """List workflow summaries, preferring the configured MongoDB collection."""
+        if self.collection is not None:
+            self._migrate_local_workflows()
+            cursor = (
+                self.collection.find({}, {"_id": 1, "state": 1, "updated_at": 1})
+                .sort("updated_at", -1)
+                .skip(offset)
+                .limit(limit)
             )
-            for document in cursor
-        ]
+            return [
+                self._workflow_summary(
+                    document.get("state", {}),
+                    document.get("_id", ""),
+                    document.get("updated_at"),
+                )
+                for document in cursor
+            ]
+
+        files = sorted(
+            self.storage_dir.glob("*.json"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        results = []
+        for file in files[offset : offset + limit]:
+            try:
+                data = json.loads(file.read_text(encoding="utf-8-sig"))
+                updated_at = datetime.fromtimestamp(
+                    file.stat().st_mtime, timezone.utc
+                )
+                results.append(self._workflow_summary(data, file.stem, updated_at))
+            except Exception as exc:
+                raise RuntimeError(f"Could not list workflow file {file.name}.") from exc
+        return results
 
     def count_workflows(self) -> int:
         """Return the total number of persisted workflows."""
-        self._migrate_local_workflows()
-        return self._require_collection().count_documents({})
+        if self.collection is not None:
+            self._migrate_local_workflows()
+            return self.collection.count_documents({})
+        return sum(1 for _ in self.storage_dir.glob("*.json"))
 
     def _migrate_local_workflows(self) -> None:
         """Import existing JSON workflow snapshots once when MongoDB is enabled."""

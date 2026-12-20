@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from app.llm.provider import generate, generate_with_gemini_google_search
+from app.llm.provider import generate, generate_with_groq_browser_search
 from app.agents.research.schema import ResearchResult
 from app.agents.research.prompt import (
     build_research_prompt,
@@ -774,20 +774,21 @@ def research_agent(lead: dict) -> dict:
         indent=2,
     )
 
-    google_search_enabled = os.getenv("GEMINI_RESEARCH_GOOGLE_SEARCH", "true").strip().casefold() in {"1", "true", "yes", "on"}
-    has_gemini_key = bool(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))
-    prompt = build_research_prompt(business_information_json, MAX_FACTS, google_search=google_search_enabled and has_gemini_key)
+    web_search_enabled = os.getenv("GROQ_RESEARCH_WEB_SEARCH", "true").strip().casefold() in {"1", "true", "yes", "on"}
+    has_groq_key = bool(os.getenv("GROQ_API_KEY"))
+    use_groq_search = web_search_enabled and has_groq_key
+    prompt = build_research_prompt(business_information_json, MAX_FACTS, web_search=use_groq_search)
 
     # --------------------------------------------------------
     # 5. CALL LLM
     # --------------------------------------------------------
 
-    google_sources: list[dict[str, str]] = []
-    if google_search_enabled and has_gemini_key:
-        research_text, google_sources = generate_with_gemini_google_search(prompt)
+    search_sources: list[dict[str, str]] = []
+    if use_groq_search:
+        research_text = generate_with_groq_browser_search(prompt)
     else:
-        if google_search_enabled:
-            logger.info("Google Search grounding is unavailable; configure GEMINI_API_KEY to enable it.")
+        if web_search_enabled:
+            logger.info("Groq browser search is unavailable; configure GROQ_API_KEY to enable it.")
         research_text = generate(prompt, task="research")
 
     # --------------------------------------------------------
@@ -816,7 +817,7 @@ def research_agent(lead: dict) -> dict:
     try:
 
         lead_with_sources = dict(lead)
-        lead_with_sources["research_sources"] = list(lead.get("research_sources", [])) + google_sources
+        lead_with_sources["research_sources"] = list(lead.get("research_sources", [])) + search_sources
         grounded_data = ground_research_result(
             lead_with_sources,
             normalize_research_data(research_data),

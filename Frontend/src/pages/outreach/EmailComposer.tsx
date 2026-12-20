@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { AlertCircle, Send, Sparkles } from 'lucide-react'
 import { Badge, Button, GlassCard, Input, LoadingState } from '../../components/ui'
 import { leadService, type LeadListItem } from '../../services/leads'
+import { businessDiscoveryService } from '../../services/businessDiscovery'
 import { outreachService, type EmailDraft, type EmailResult } from '../../services/outreach'
 import { classifyApiError } from '../../utils/apiErrors'
 import { useToast } from '../../components/ui'
@@ -50,6 +51,7 @@ export function EmailComposer() {
   const [result, setResult] = useState<EmailResult | null>(null)
   const [actionError, setActionError] = useState('')
   const [busyAction, setBusyAction] = useState<'preview' | 'regenerate' | 'proposal' | 'approve' | 'send' | null>(null)
+  const [proposalStage, setProposalStage] = useState<'research' | 'proposal' | 'email' | null>(null)
   const busy = busyAction !== null
 
   useEffect(() => {
@@ -84,13 +86,17 @@ export function EmailComposer() {
     if (!selectedLead || busy) return
     setBusyAction('proposal'); setActionError(''); setDraft(null); setResult(null)
     try {
-      await outreachService.generateProposal(selectedLead)
-      const nextDraft = await outreachService.emailPreview(selectedLead, templateIsCustomized ? template : undefined, false, true)
+      setProposalStage('research')
+      const research = await businessDiscoveryService.research(selectedLead)
+      setProposalStage('proposal')
+      await outreachService.generateProposal(selectedLead, research)
+      setProposalStage('email')
+      const nextDraft = await outreachService.emailPreview(selectedLead, '', false, false)
       setDraft(nextDraft)
       if (!templateIsCustomized) setTemplate(nextDraft.template || DEFAULT_EMAIL_TEMPLATE)
       toast.push({ title: 'Proposal email ready', description: 'Review and approve the generated proposal email before sending.', tone: 'success' })
     } catch (cause) { setActionError(classifyApiError(cause).message) }
-    finally { setBusyAction(null) }
+    finally { setBusyAction(null); setProposalStage(null) }
   }
 
   async function approveEmail() {
@@ -119,12 +125,12 @@ export function EmailComposer() {
     <div className="email-layout">
       <GlassCard className="email-composer-card"><div className="email-card-heading"><div><h3>Compose your email</h3><p>Review the personalized message before approving.</p></div><div className="email-status"><span className={`status-dot ${draft?.approved ? 'active' : 'idle'}`}/>{draft?.approved ? 'Approved' : 'Review required'}</div></div>
         <div className="email-fields"><label>Lead<select className="input" value={selectedLead} onChange={e => { setSelectedLead(e.target.value); setDraft(null); setResult(null); setActionError('') }} disabled={leadState !== 'ready'}><option value="">Choose a lead</option>{leads.map(lead => <option value={lead.lead_id} key={lead.lead_id}>{lead.business_name || lead.lead_id}</option>)}</select>{leadState === 'loading' && <small className="email-field-note"><LoadingState label="Loading leads"/></small>}{leadState === 'error' && <small className="inline-error"><AlertCircle size={12}/>{leadError}</small>}{leadState === 'unavailable' && <small className="email-field-note">Connect a trusted API/BFF to load leads.</small>}</label>
-          <label>Reusable email template<textarea className="input email-message-editor email-template-editor" value={template} onChange={event => { setTemplate(event.target.value); setTemplateIsCustomized(true); try { window.localStorage.setItem(EMAIL_TEMPLATE_KEY, event.target.value) } catch { /* browser storage may be disabled */ } }}/><small className="email-field-note">Edit the template and it will be saved in this browser. Regenerate to have the LLM personalize it using available business research.</small></label>
+          <label>Reusable email template<textarea className="input email-message-editor email-template-editor" value={template} onChange={event => { setTemplate(event.target.value); setTemplateIsCustomized(true); try { window.localStorage.setItem(EMAIL_TEMPLATE_KEY, event.target.value) } catch { /* browser storage may be disabled */ } }}/><small className="email-field-note">Generate preview uses this saved template. Generate proposal + email first researches the business, then writes a fresh draft from the research and proposal.</small></label>
           {draft && <><label>Recipient<Input type="email" readOnly value={draft.recipient}/></label><label>Subject<Input readOnly={draft.approved} value={draft.subject} onChange={event => setDraft({ ...draft, subject: event.target.value })}/></label><label>Message<textarea className="input email-message-editor" readOnly={draft.approved} value={draft.body} onChange={event => setDraft({ ...draft, body: event.target.value })}/></label><small className="email-field-note">Edit the generated subject or message before approval. The approved version is the one that will be sent.</small></>}
         </div>
         {actionError && <p className="inline-error" role="alert"><AlertCircle size={12}/>{actionError}</p>}
         {result && <p className="email-field-note" role="status">Email status: {result.status}{result.error ? ` (${result.error})` : ''}</p>}
-        <div className="email-actions"><div className="email-ai-actions"><Button variant="secondary" disabled={!selectedLead || busy || leadState !== 'ready'} loading={busyAction === 'preview'} onClick={() => void previewEmail()}>Generate preview</Button><Button variant="ghost" disabled={!selectedLead || busy || leadState !== 'ready'} loading={busyAction === 'regenerate'} onClick={() => void previewEmail(true)}><Sparkles size={14}/>{busy ? 'Working…' : 'Regenerate with AI'}</Button><Button variant="ghost" disabled={!selectedLead || busy || leadState !== 'ready'} loading={busyAction === 'proposal'} onClick={() => void generateProposalAndPreview()}>Generate proposal + email</Button></div>{draft && !draft.approved && <Button variant="secondary" disabled={busy} loading={busyAction === 'approve'} onClick={() => void approveEmail()}>Approve edited draft</Button>}{draft?.approved && <Button variant="primary" disabled={busy || Boolean(result)} loading={busyAction === 'send'} onClick={() => void sendEmail()}><Send size={14}/>{busy ? 'Sending…' : 'Send approved email'}</Button>}</div>
+        <div className="email-actions"><div className="email-ai-actions"><Button variant="secondary" disabled={!selectedLead || busy || leadState !== 'ready'} loading={busyAction === 'preview'} onClick={() => void previewEmail()}>Generate preview</Button><Button variant="ghost" disabled={!selectedLead || busy || leadState !== 'ready'} loading={busyAction === 'regenerate'} onClick={() => void previewEmail(true)}><Sparkles size={14}/>{busy ? 'Working…' : 'Regenerate with AI'}</Button><Button variant="ghost" disabled={!selectedLead || busy || leadState !== 'ready'} loading={busyAction === 'proposal'} onClick={() => void generateProposalAndPreview()}>{proposalStage === 'research' ? 'Researching business…' : proposalStage === 'proposal' ? 'Writing proposal…' : proposalStage === 'email' ? 'Preparing email…' : 'Generate proposal + email'}</Button></div>{draft && !draft.approved && <Button variant="secondary" disabled={busy} loading={busyAction === 'approve'} onClick={() => void approveEmail()}>Approve edited draft</Button>}{draft?.approved && <Button variant="primary" disabled={busy || Boolean(result)} loading={busyAction === 'send'} onClick={() => void sendEmail()}><Send size={14}/>{busy ? 'Sending…' : 'Send approved email'}</Button>}</div>
       </GlassCard>
     </div>
   </div>

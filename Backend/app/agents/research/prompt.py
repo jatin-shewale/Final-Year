@@ -1,19 +1,19 @@
 from __future__ import annotations
 
 
-def build_research_prompt(business_information_json: str, max_facts: int, *, google_search: bool = False) -> str:
+def build_research_prompt(business_information_json: str, max_facts: int, *, web_search: bool = False) -> str:
     """Build the factual-grounding research prompt."""
-    search_instructions = """LIVE GOOGLE SEARCH
+    search_instructions = """LIVE WEB SEARCH
 
-Use Google Search to find additional public information for this exact business.
+Use the available browser search tool to find additional public information for this exact business.
 Match using the business name, category, location, address, phone, and official
 website; exclude similarly named businesses that cannot be matched confidently.
 Prioritize the official website and credible public business profiles. Search for
 services, products, published audience, named contacts, operating hours, and
 recent business details. Put only supported findings in provided_facts and
-products_services. Keep unknown fields unknown. Return a web_findings array of
-short factual findings and cite every finding inline as [Source: https://...].
-Do not infer pain points or weaknesses from missing information.""" if google_search else ""
+    products_services. Keep unknown fields unknown. Return a web_findings array of
+    short factual findings and cite every finding inline with its source URL.
+    Do not infer pain points or weaknesses from missing information.""" if web_search else ""
     return f"""
 You are the Business Research Agent for LeadSutra AI.
 
